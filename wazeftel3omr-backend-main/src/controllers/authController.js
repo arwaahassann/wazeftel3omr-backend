@@ -309,6 +309,123 @@ const googleLogin = async (req, res, next) => {
   }
 };
 
+// @desc    تسجيل الدخول / إنشاء حساب بواسطة Facebook
+// @route   POST /api/auth/facebook
+// @access  Public
+const facebookLogin = async (req, res, next) => {
+  try {
+    const { access_token, role } = req.body;
+
+    if (!access_token) {
+      return res.status(400).json({
+        success: false,
+        message: 'تذكرة Facebook مطلوبة',
+      });
+    }
+
+    const requestedRole = role || 'job_seeker';
+    if (!['job_seeker', 'employer'].includes(requestedRole)) {
+      return res.status(400).json({
+        success: false,
+        message: 'نوع الحساب غير صالح',
+      });
+    }
+
+    // التحقق من التذكرة عبر App ID / Secret إن وُجدت في البيئة
+    if (process.env.FACEBOOK_APP_ID && process.env.FACEBOOK_APP_SECRET) {
+      const appToken = `${process.env.FACEBOOK_APP_ID}|${process.env.FACEBOOK_APP_SECRET}`;
+      const debugRes = await fetch(
+        `https://graph.facebook.com/debug_token?input_token=${encodeURIComponent(access_token)}&access_token=${encodeURIComponent(appToken)}`
+      );
+      const debugData = await debugRes.json();
+      if (!debugData?.data?.is_valid || String(debugData.data.app_id) !== String(process.env.FACEBOOK_APP_ID)) {
+        return res.status(401).json({
+          success: false,
+          message: 'تذكرة Facebook غير صالحة أو منتهية الصلاحية',
+        });
+      }
+    }
+
+    const profileRes = await fetch(
+      `https://graph.facebook.com/me?fields=id,name,email,picture.type(large)&access_token=${encodeURIComponent(access_token)}`
+    );
+    const fbData = await profileRes.json();
+
+    if (!fbData || fbData.error || !fbData.id) {
+      return res.status(400).json({
+        success: false,
+        message: 'تعذر التحقق من بيانات Facebook الخاصة بك',
+      });
+    }
+
+    const facebookId = String(fbData.id);
+    const cleanEmail = fbData.email ? String(fbData.email).toLowerCase().trim() : '';
+    const picture = fbData.picture?.data?.url || '';
+    const name = fbData.name ? String(fbData.name).trim().slice(0, 50) : '';
+
+    let user = await User.findOne({ facebookId });
+    if (!user && cleanEmail) {
+      user = await User.findOne({ email: cleanEmail });
+    }
+
+    if (!user) {
+      if (!cleanEmail) {
+        return res.status(400).json({
+          success: false,
+          message: 'لم يقم Facebook بمشاركة البريد الإلكتروني. يرجى السماح بصلاحية البريد الإلكتروني أو التسجيل بالبريد الإلكتروني.',
+        });
+      }
+      const randomPassword = Math.random().toString(36).slice(-8) + 'A1!@' + Date.now();
+      user = await User.create({
+        name: name || cleanEmail.split('@')[0],
+        email: cleanEmail,
+        password: randomPassword,
+        role: requestedRole,
+        facebookId,
+        avatar: picture,
+        jobTitle: requestedRole === 'employer' ? 'مدير توظيف' : 'باحث عن عمل',
+        company: requestedRole === 'employer' ? `شركة ${name || cleanEmail.split('@')[0]}` : '',
+        accountStatus: requestedRole === 'employer' ? 'reviewing' : 'active',
+        isVerified: true,
+      });
+    } else {
+      if (user.accountStatus === 'suspended') {
+        return res.status(403).json({
+          success: false,
+          message: 'تم إيقاف هذا الحساب. يرجى التواصل مع إدارة المنصة.',
+        });
+      }
+      if (picture && !user.avatar) user.avatar = picture;
+      if (!user.facebookId) user.facebookId = facebookId;
+      user.lastLogin = Date.now();
+      await user.save({ validateBeforeSave: false });
+    }
+
+    const token = generateToken(user._id);
+
+    res.status(200).json({
+      success: true,
+      message: 'تم تسجيل الدخول بواسطة Facebook بنجاح',
+      token,
+      user: {
+        id: user._id,
+        _id: user._id,
+        name: user.name,
+        email: user.email,
+        role: user.role,
+        accountStatus: user.accountStatus,
+        jobTitle: user.role === 'admin' ? 'مشرف المنصة' : user.jobTitle,
+        company: user.company || '',
+        avatar: user.avatar || '',
+        location: user.location || '',
+        phone: user.phone || '',
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 // @desc    إرسال رمز تحقق OTP إلى البريد الإلكتروني
 // @route   POST /api/auth/send-otp
 // @access  Public
@@ -473,6 +590,7 @@ module.exports = {
   registerUser,
   loginUser,
   googleLogin,
+  facebookLogin,
   sendOtp,
   verifyOtp,
   resetPasswordWithOtp,

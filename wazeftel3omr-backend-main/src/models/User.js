@@ -109,6 +109,7 @@ const userSchema = new mongoose.Schema(
       },
     ],
     googleId: String,
+    facebookId: String,
     gmailSenderEmail: {
       type: String,
       lowercase: true,

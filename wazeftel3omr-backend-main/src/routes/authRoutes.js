@@ -1,6 +1,6 @@
 const express = require('express');
 const router = express.Router();
-const { registerUser, loginUser, googleLogin, sendOtp, verifyOtp, resetPasswordWithOtp, getMe, logoutUser } = require('../controllers/authController');
+const { registerUser, loginUser, googleLogin, facebookLogin, sendOtp, verifyOtp, resetPasswordWithOtp, getMe, logoutUser } = require('../controllers/authController');
 const {
   validateRegister,
   validateLogin,
@@ -15,8 +15,9 @@ router.post('/register', authLimiter, validateRegister, registerUser);
 // 2. مسار تسجيل الدخول مع حد محاولات التخمين والفالديشن
 router.post('/login', authLimiter, validateLogin, loginUser);
 
-// 3. مسار الدخول بحساب Google
+// 3. مسار الدخول بحساب Google و Facebook
 router.post('/google', authLimiter, googleLogin);
+router.post('/facebook', authLimiter, facebookLogin);
 
 // 4. مسارات الـ OTP وتغيير كلمة المرور
 router.post('/send-otp', authLimiter, sendOtp);
