@@ -115,17 +115,35 @@ const registerUser = async (req, res, next) => {
 // @access  Public
 const loginUser = async (req, res, next) => {
   try {
-    const { email, password } = req.body;
+    const { password } = req.body;
+    const rawIdentifier = String(req.body.identifier ?? req.body.email ?? req.body.phone ?? '').trim();
+    const selectFields = 'name email role accountStatus jobTitle company avatar location phone +password';
 
-    // 1. البحث عن المستخدم وجلب كلمة المرور المشفرة معه صراحة
-    const user = await User.findOne({ email: String(email).toLowerCase().trim() })
-      .select('name email role accountStatus jobTitle company avatar location phone +password');
+    // 1. البحث عن المستخدم بالبريد الإلكتروني أو رقم الهاتف وجلب كلمة المرور المشفرة صراحة
+    let user = null;
+    if (rawIdentifier.includes('@')) {
+      const candidate = await User.findOne({ email: rawIdentifier.toLowerCase() }).select(selectFields);
+      if (candidate && (await candidate.matchPassword(password))) {
+        user = candidate;
+      }
+    } else {
+      const phoneMatch = buildPhoneMatch(rawIdentifier);
+      if (phoneMatch) {
+        const candidates = await User.find({ phone: phoneMatch }).select(selectFields).limit(5);
+        for (const candidate of candidates) {
+          if (await candidate.matchPassword(password)) {
+            user = candidate;
+            break;
+          }
+        }
+      }
+    }
 
     // 2. التحقق من وجود المستخدم وصحة كلمة المرور
-    if (!user || !(await user.matchPassword(password))) {
+    if (!user) {
       return res.status(401).json({
         success: false,
-        message: 'البريد الإلكتروني أو كلمة المرور غير صحيحة!',
+        message: 'البريد الإلكتروني / رقم الهاتف أو كلمة المرور غير صحيحة!',
       });
     }
 

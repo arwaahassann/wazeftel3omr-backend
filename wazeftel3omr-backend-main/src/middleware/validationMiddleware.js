@@ -97,15 +97,32 @@ const validateRegister = (req, res, next) => {
 
 // ─────────────────────────────────────────────────────────
 // 2️⃣ تسجيل الدخول (Login) — loginUser
-// الحقول الإلزامية: email, password
+// الحقول الإلزامية: (email أو phone أو identifier), password
 // ─────────────────────────────────────────────────────────
 const validateLogin = (req, res, next) => {
-  const { email, password } = req.body;
+  const { password } = req.body;
+  const rawIdentifier = req.body.identifier ?? req.body.email ?? req.body.phone;
 
-  if (isBlank(email))    return missing(res, 'البريد الإلكتروني');
-  if (!isValidEmail(email)) {
-    return res.status(400).json({ success: false, message: 'صيغة البريد الإلكتروني غير صحيحة' });
+  if (isBlank(rawIdentifier)) {
+    return missing(res, 'البريد الإلكتروني أو رقم الهاتف');
   }
+
+  const trimmedIdentifier = String(rawIdentifier).trim();
+  if (trimmedIdentifier.includes('@')) {
+    if (!isValidEmail(trimmedIdentifier)) {
+      return res.status(400).json({ success: false, message: 'صيغة البريد الإلكتروني غير صحيحة' });
+    }
+  } else {
+    const normalizedPhone = normalizePhoneInput(trimmedIdentifier);
+    const phoneDigits = normalizedPhone.replace(/\D/g, '');
+    if (!/^[+\d\s().-]+$/.test(normalizedPhone) || phoneDigits.length < 8 || phoneDigits.length > 15) {
+      return res.status(400).json({
+        success: false,
+        message: 'يرجى إدخال بريد إلكتروني صالح أو رقم هاتف صحيح (من 8 إلى 15 رقماً)',
+      });
+    }
+  }
+
   if (isBlank(password)) return missing(res, 'كلمة المرور');
 
   next();
